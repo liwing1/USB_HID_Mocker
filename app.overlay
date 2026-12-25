@@ -1,0 +1,22 @@
+/* Enable the ESP32-S3 native USB OTG controller and expose it as Zephyr's UDC. */
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
+
+/ {
+	hid_keyboard: hid_keyboard {
+		compatible = "zephyr,hid-device";
+		label = "USB Mock Keyboard";
+		protocol-code = "keyboard";
+		in-report-size = <8>;
+		in-polling-period-us = <1000>;
+	};
+
+	hid_mouse: hid_mouse {
+		compatible = "zephyr,hid-device";
+		label = "USB Mock Mouse";
+		protocol-code = "mouse";
+		in-report-size = <4>;
+		in-polling-period-us = <1000>;
+	};
+};

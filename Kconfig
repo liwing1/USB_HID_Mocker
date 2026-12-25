@@ -1,0 +1,5 @@
+# The in-tree helper is used only for this USB smoke test's descriptors and
+# device initialization. Replace it with product-owned descriptors before release.
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+
+source "Kconfig.zephyr"
