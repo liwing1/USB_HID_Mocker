@@ -382,7 +382,7 @@ static int input_control_init(void)
 		return ret;
 	}
 
-	LOG_INF("Random HID inputs start disabled; press GPIO4 to toggle");
+	LOG_INF("Random HID inputs start disabled; press GPIO5 to toggle");
 	return 0;
 }
 

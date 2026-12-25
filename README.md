@@ -24,9 +24,9 @@ reports cannot interleave or leave Alt held during another key press.
 
 ## Hardware input enable switch
 
-The random input generators start disabled. Wire the push button between GPIO4
+The random input generators start disabled. Wire the push button between GPIO5
 and ground; the firmware enables the internal pull-up and debounces presses.
-Each press toggles all three input workers. An LED connected from GPIO12 through
+Each press toggles all three input workers. An LED connected from GPIO13 through
 a suitable current-limiting resistor to ground lights while input generation is
 enabled. Disabling input sends neutral keyboard and mouse reports so held keys
 or movement do not remain active on the host.
