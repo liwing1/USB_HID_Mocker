@@ -43,3 +43,15 @@ The serial device must be accessible to your user. `west flash` uses the UART
 runner. The HID interface uses the native USB connector, and the app waits for
 the USB host to configure both interfaces before sending the test keypress and
 mouse movement.
+
+## Host unit tests
+
+The HID report builders are independent of Zephyr and can be tested on the
+host. Run the test script from the repository root:
+
+```sh
+./tests/run_host_tests.sh
+```
+
+The tests check keyboard press/release report bytes and mouse button, movement,
+and wheel fields. They need a C11 compiler and do not require an ESP32-S3.

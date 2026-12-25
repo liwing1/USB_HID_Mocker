@@ -8,17 +8,14 @@
 #include <zephyr/usb/class/usbd_hid.h>
 #include <zephyr/usb/usbd.h>
 
-LOG_MODULE_REGISTER(usb_mock, LOG_LEVEL_INF);
+#include "hid_reports.h"
 
-#define KEYBOARD_REPORT_SIZE 8
-#define KEYBOARD_KEY_OFFSET 2
-#define MOUSE_REPORT_SIZE 4
-#define MOUSE_X_OFFSET 1
+LOG_MODULE_REGISTER(usb_mock, LOG_LEVEL_INF);
 
 static const uint8_t keyboard_report_desc[] = HID_KEYBOARD_REPORT_DESC();
 static const uint8_t mouse_report_desc[] = HID_MOUSE_REPORT_DESC(2);
-UDC_STATIC_BUF_DEFINE(keyboard_report, KEYBOARD_REPORT_SIZE);
-UDC_STATIC_BUF_DEFINE(mouse_report, MOUSE_REPORT_SIZE);
+UDC_STATIC_BUF_DEFINE(keyboard_report, HID_KEYBOARD_REPORT_SIZE);
+UDC_STATIC_BUF_DEFINE(mouse_report, HID_MOUSE_REPORT_SIZE);
 K_SEM_DEFINE(keyboard_interface_ready, 0, 1);
 K_SEM_DEFINE(mouse_interface_ready, 0, 1);
 static uint32_t keyboard_idle_duration_ms;
@@ -39,7 +36,7 @@ static int keyboard_get_report(const struct device *dev, uint8_t type,
 		return -ENOTSUP;
 	}
 
-	len = MIN(len, KEYBOARD_REPORT_SIZE);
+	len = MIN(len, HID_KEYBOARD_REPORT_SIZE);
 	memcpy(buf, keyboard_report, len);
 	return len;
 }
@@ -72,7 +69,7 @@ static int mouse_get_report(const struct device *dev, uint8_t type,
 		return -ENOTSUP;
 	}
 
-	len = MIN(len, MOUSE_REPORT_SIZE);
+	len = MIN(len, HID_MOUSE_REPORT_SIZE);
 	memcpy(buf, mouse_report, len);
 	return len;
 }
@@ -127,16 +124,16 @@ static int send_key_report(const struct device *hid_dev, uint8_t key)
 {
 	int ret;
 
-	keyboard_report[KEYBOARD_KEY_OFFSET] = key;
-	ret = hid_device_submit_report(hid_dev, KEYBOARD_REPORT_SIZE,
+	hid_keyboard_report_set(keyboard_report, 0, key);
+	ret = hid_device_submit_report(hid_dev, HID_KEYBOARD_REPORT_SIZE,
 				       keyboard_report);
 	if (ret != 0) {
 		return ret;
 	}
 
 	k_sleep(K_MSEC(100));
-	keyboard_report[KEYBOARD_KEY_OFFSET] = 0;
-	return hid_device_submit_report(hid_dev, KEYBOARD_REPORT_SIZE,
+	hid_keyboard_report_set(keyboard_report, 0, 0);
+	return hid_device_submit_report(hid_dev, HID_KEYBOARD_REPORT_SIZE,
 					keyboard_report);
 }
 
@@ -144,15 +141,15 @@ static int send_mouse_move(const struct device *hid_dev, int8_t x)
 {
 	int ret;
 
-	mouse_report[MOUSE_X_OFFSET] = (uint8_t)x;
-	ret = hid_device_submit_report(hid_dev, MOUSE_REPORT_SIZE, mouse_report);
+	hid_mouse_report_set(mouse_report, 0, x, 0, 0);
+	ret = hid_device_submit_report(hid_dev, HID_MOUSE_REPORT_SIZE, mouse_report);
 	if (ret != 0) {
 		return ret;
 	}
 
 	k_sleep(K_MSEC(50));
-	mouse_report[MOUSE_X_OFFSET] = 0;
-	return hid_device_submit_report(hid_dev, MOUSE_REPORT_SIZE, mouse_report);
+	hid_mouse_report_set(mouse_report, 0, 0, 0, 0);
+	return hid_device_submit_report(hid_dev, HID_MOUSE_REPORT_SIZE, mouse_report);
 }
 
 int main(void)
