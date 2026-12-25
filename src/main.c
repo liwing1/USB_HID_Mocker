@@ -4,7 +4,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/random/random.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/usb/class/hid.h>
 #include <zephyr/usb/class/usbd_hid.h>
 #include <zephyr/usb/usbd.h>
@@ -19,6 +21,7 @@ LOG_MODULE_REGISTER(usb_mock, LOG_LEVEL_INF);
 #define KEYBOARD_THREAD_STACK_SIZE 2048
 #define ALT_TAB_THREAD_STACK_SIZE 2048
 #define THREAD_PRIORITY 5
+#define BUTTON_DEBOUNCE_MS 35
 #define MIN_MOUSE_DELTA ((CONFIG_USB_MOCK_REFERENCE_SCREEN_WIDTH * 15U + 99U) / 100U)
 #define MAX_MOUSE_DELTA (MIN_MOUSE_DELTA * 2U)
 
@@ -61,6 +64,7 @@ UDC_STATIC_BUF_DEFINE(mouse_report, HID_MOUSE_REPORT_SIZE);
 K_SEM_DEFINE(keyboard_interface_ready, 0, 1);
 K_SEM_DEFINE(mouse_interface_ready, 0, 1);
 K_MUTEX_DEFINE(keyboard_report_mutex);
+K_MUTEX_DEFINE(mouse_report_mutex);
 K_THREAD_STACK_DEFINE(mouse_thread_stack, MOUSE_THREAD_STACK_SIZE);
 K_THREAD_STACK_DEFINE(keyboard_thread_stack, KEYBOARD_THREAD_STACK_SIZE);
 K_THREAD_STACK_DEFINE(alt_tab_thread_stack, ALT_TAB_THREAD_STACK_SIZE);
@@ -70,8 +74,15 @@ static struct k_thread keyboard_thread_data;
 static struct k_thread alt_tab_thread_data;
 static const struct device *keyboard_dev;
 static const struct device *mouse_dev;
+static const struct gpio_dt_spec status_led = GPIO_DT_SPEC_GET(DT_ALIAS(user_led), gpios);
+static const struct gpio_dt_spec toggle_button = GPIO_DT_SPEC_GET(DT_ALIAS(user_button), gpios);
+static struct gpio_callback toggle_button_callback;
+static atomic_t input_enabled;
 static uint32_t keyboard_idle_duration_ms;
 static uint32_t mouse_idle_duration_ms;
+
+static void button_debounce_handler(struct k_work *work);
+K_WORK_DELAYABLE_DEFINE(button_debounce_work, button_debounce_handler);
 
 static void keyboard_iface_ready(const struct device *dev, bool ready)
 {
@@ -188,6 +199,10 @@ static int send_keyboard_report(uint8_t modifiers, uint8_t key)
 	int ret;
 
 	k_mutex_lock(&keyboard_report_mutex, K_FOREVER);
+	if (!atomic_get(&input_enabled)) {
+		k_mutex_unlock(&keyboard_report_mutex);
+		return 0;
+	}
 	hid_keyboard_report_set(keyboard_report, modifiers, key);
 	ret = hid_device_submit_report(keyboard_dev, HID_KEYBOARD_REPORT_SIZE,
 				       keyboard_report);
@@ -207,6 +222,10 @@ static int send_alt_tab_sequence(uint8_t tab_count)
 	int ret = 0;
 
 	k_mutex_lock(&keyboard_report_mutex, K_FOREVER);
+	if (!atomic_get(&input_enabled)) {
+		k_mutex_unlock(&keyboard_report_mutex);
+		return 0;
+	}
 	/* Hold Alt while cycling through the requested number of windows. */
 	hid_keyboard_report_set(keyboard_report, KEY_MOD_LEFT_ALT, 0);
 	ret = hid_device_submit_report(keyboard_dev, HID_KEYBOARD_REPORT_SIZE,
@@ -215,7 +234,8 @@ static int send_alt_tab_sequence(uint8_t tab_count)
 		k_msleep(60);
 	}
 
-	for (uint8_t i = 0; ret == 0 && i < tab_count; i++) {
+	for (uint8_t i = 0; ret == 0 && atomic_get(&input_enabled) &&
+	     i < tab_count; i++) {
 		hid_keyboard_report_set(keyboard_report, KEY_MOD_LEFT_ALT, HID_KEY_TAB);
 		ret = hid_device_submit_report(keyboard_dev, HID_KEYBOARD_REPORT_SIZE,
 					       keyboard_report);
@@ -251,7 +271,8 @@ static int send_mouse_delta(int32_t delta_x)
 	int ret = 0;
 	int32_t remaining = delta_x;
 
-	while (remaining != 0) {
+	k_mutex_lock(&mouse_report_mutex, K_FOREVER);
+	while (remaining != 0 && atomic_get(&input_enabled)) {
 		int8_t chunk = (int8_t)CLAMP(remaining, -127, 127);
 
 		hid_mouse_report_set(mouse_report, 0, chunk, 0, 0);
@@ -271,8 +292,98 @@ static int send_mouse_delta(int32_t delta_x)
 	if (ret == 0) {
 		ret = release_ret;
 	}
+	k_mutex_unlock(&mouse_report_mutex);
 
 	return ret;
+}
+
+static void toggle_button_isr(const struct device *port,
+			      struct gpio_callback *callback, gpio_port_pins_t pins)
+{
+	ARG_UNUSED(port);
+	ARG_UNUSED(callback);
+	ARG_UNUSED(pins);
+
+	k_work_reschedule(&button_debounce_work, K_MSEC(BUTTON_DEBOUNCE_MS));
+}
+
+static void button_debounce_handler(struct k_work *work)
+{
+	int pressed = gpio_pin_get_dt(&toggle_button);
+	bool enabled;
+	int ret;
+
+	ARG_UNUSED(work);
+	if (pressed < 0) {
+		LOG_ERR("Could not read input toggle button: %d", pressed);
+		return;
+	}
+	if (pressed == 0) {
+		return;
+	}
+
+	enabled = !atomic_get(&input_enabled);
+	atomic_set(&input_enabled, enabled);
+	ret = gpio_pin_set_dt(&status_led, enabled);
+	if (ret != 0) {
+		LOG_ERR("Could not update input status LED: %d", ret);
+	}
+	LOG_INF("Random HID inputs %s", enabled ? "enabled" : "disabled");
+
+	if (!enabled) {
+		/* Finish any in-flight sequence and make sure the host sees releases. */
+		k_mutex_lock(&keyboard_report_mutex, K_FOREVER);
+		hid_keyboard_report_set(keyboard_report, 0, 0);
+		ret = hid_device_submit_report(keyboard_dev, HID_KEYBOARD_REPORT_SIZE,
+					       keyboard_report);
+		k_mutex_unlock(&keyboard_report_mutex);
+		if (ret != 0) {
+			LOG_WRN("Could not send keyboard release report: %d", ret);
+		}
+
+		ret = send_mouse_delta(0);
+		if (ret != 0) {
+			LOG_WRN("Could not send mouse release report: %d", ret);
+		}
+	}
+}
+
+static int input_control_init(void)
+{
+	int ret;
+
+	if (!gpio_is_ready_dt(&status_led) || !gpio_is_ready_dt(&toggle_button)) {
+		LOG_ERR("Input control GPIO devices are not ready");
+		return -ENODEV;
+	}
+
+	ret = gpio_pin_configure_dt(&status_led, GPIO_OUTPUT_INACTIVE);
+	if (ret != 0) {
+		LOG_ERR("Could not configure input status LED: %d", ret);
+		return ret;
+	}
+	ret = gpio_pin_configure_dt(&toggle_button, GPIO_INPUT);
+	if (ret != 0) {
+		LOG_ERR("Could not configure input toggle button: %d", ret);
+		return ret;
+	}
+
+	atomic_set(&input_enabled, false);
+	gpio_init_callback(&toggle_button_callback, toggle_button_isr,
+			   BIT(toggle_button.pin));
+	ret = gpio_add_callback(toggle_button.port, &toggle_button_callback);
+	if (ret != 0) {
+		LOG_ERR("Could not add input toggle button callback: %d", ret);
+		return ret;
+	}
+	ret = gpio_pin_interrupt_configure_dt(&toggle_button, GPIO_INT_EDGE_TO_ACTIVE);
+	if (ret != 0) {
+		LOG_ERR("Could not enable input toggle button interrupt: %d", ret);
+		return ret;
+	}
+
+	LOG_INF("Random HID inputs start disabled; press GPIO4 to toggle");
+	return 0;
 }
 
 static void mouse_worker(void *arg1, void *arg2, void *arg3)
@@ -350,6 +461,11 @@ int main(void)
 {
 	struct usbd_context *usb;
 	int ret;
+
+	ret = input_control_init();
+	if (ret != 0) {
+		return ret;
+	}
 
 	keyboard_dev = DEVICE_DT_GET(DT_NODELABEL(hid_keyboard));
 	mouse_dev = DEVICE_DT_GET(DT_NODELABEL(hid_mouse));

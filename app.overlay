@@ -1,9 +1,36 @@
 /* Enable the ESP32-S3 native USB OTG controller and expose it as Zephyr's UDC. */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
 zephyr_udc0: &usb_otg {
 	status = "okay";
 };
 
 / {
+	aliases {
+		user-led = &input_status_led;
+		user-button = &input_toggle_button;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		input_status_led: led_0 {
+			gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
+			label = "HID input enabled";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		input_toggle_button: button_1 {
+			gpios = <&gpio0 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "Toggle HID input";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
 	hid_keyboard: hid_keyboard {
 		compatible = "zephyr,hid-device";
 		label = "USB Mock Keyboard";

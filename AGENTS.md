@@ -13,6 +13,10 @@ workflow changes.
 - After host configuration, three Zephyr threads send random relative mouse
   movement, non-printing keyboard keys/modifiers, and Alt+Tab sequences.
   Keyboard reports are serialized with a mutex. Mouse buttons are not pressed.
+- Random input starts disabled. A debounced GPIO4 button press toggles all
+  workers, while an active-high LED on GPIO12 indicates the enabled state.
+- Disabling input sends neutral keyboard and mouse reports to release any
+  in-flight key or movement state.
 - Mouse movement uses a configurable reference width because relative HID
   reports cannot discover host resolution or pointer acceleration.
 - USB descriptors and Zephyr HID callbacks live in `src/main.c`; pure HID report
