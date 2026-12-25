@@ -2,4 +2,14 @@
 # device initialization. Replace it with product-owned descriptors before release.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
+config USB_MOCK_REFERENCE_SCREEN_WIDTH
+	int "Reference screen width for relative mouse movement"
+	range 100 32767
+	default 1920
+	help
+	  Width, in relative HID mouse counts, used as the reference for the
+	  minimum horizontal movement. USB relative mouse reports cannot discover
+	  the host display resolution or pointer acceleration, so this is a
+	  configurable reference rather than a guaranteed pixel distance.
+
 source "Kconfig.zephyr"

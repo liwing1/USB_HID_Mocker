@@ -1,10 +1,26 @@
 # USB Mock firmware
 
-Zephyr USB HID keyboard and mouse smoke test for the ESP32-S3 DevKitC. It
-registers a boot-keyboard interface and a mouse interface, then sends one `a`
-keypress and a small rightward mouse movement after the USB host configures both
-interfaces. The key is delivered to the host's currently focused application;
-the mouse report does not press any buttons.
+Zephyr USB HID keyboard and mouse input generator for the ESP32-S3 DevKitC. It
+registers a boot-keyboard interface and a mouse interface, then starts three
+independent workers after the USB host configures both interfaces:
+
+- Random horizontal mouse movement at intervals of 15 to 30 seconds. Movement
+  is at least 15% of a configurable reference screen width (default 1920
+  relative HID counts). Mouse buttons remain released.
+- Random non-printing keyboard keys or modifier-only Ctrl/Alt reports at
+  intervals of 15 to 30 seconds.
+- Alt+Tab sequences at intervals of 15 to 30 seconds, with 1 to 7 Tab presses
+  while Alt is held.
+
+The mouse uses relative HID reports. USB HID does not report the host display
+resolution or pointer acceleration to the device, so a relative-count distance
+cannot guarantee an exact percentage of screen pixels. Set
+`CONFIG_USB_MOCK_REFERENCE_SCREEN_WIDTH` to the desired reference width in
+relative counts when configuring the application. The default is 1920, making
+the minimum movement 288 counts.
+
+Both keyboard workers share a mutex around complete key sequences, so their
+reports cannot interleave or leave Alt held during another key press.
 
 ## Zephyr workspace
 
@@ -41,8 +57,7 @@ west espressif monitor
 
 The serial device must be accessible to your user. `west flash` uses the UART
 runner. The HID interface uses the native USB connector, and the app waits for
-the USB host to configure both interfaces before sending the test keypress and
-mouse movement.
+the USB host to configure both interfaces before starting the input workers.
 
 ## Host unit tests
 

@@ -9,9 +9,12 @@ workflow changes.
 - Target: ESP32-S3 DevKitC using the board's native USB OTG port for USB device
   traffic and its UART connector for flashing and serial logs.
 - Firmware framework: Zephyr v4.5.1.
-- Current application: a composite USB HID keyboard and mouse smoke test.
-- On host configuration, firmware sends one `a` keypress followed by a small
-  rightward mouse move. It does not press a mouse button.
+- Current application: a composite USB HID keyboard and mouse input generator.
+- After host configuration, three Zephyr threads send random relative mouse
+  movement, non-printing keyboard keys/modifiers, and Alt+Tab sequences.
+  Keyboard reports are serialized with a mutex. Mouse buttons are not pressed.
+- Mouse movement uses a configurable reference width because relative HID
+  reports cannot discover host resolution or pointer acceleration.
 - USB descriptors and Zephyr HID callbacks live in `src/main.c`; pure HID report
   byte construction lives in `src/hid_reports.h`.
 - Host unit tests are in `tests/host/test_hid_reports.c` and run with
@@ -29,7 +32,7 @@ Ubuntu runner. The workflow runs the host tests and builds the ESP32-S3 image.
 app.overlay                  Devicetree HID keyboard/mouse nodes and USB OTG
 prj.conf                     Zephyr configuration
 CMakeLists.txt               Firmware application build definition
-src/main.c                   USB setup, HID callbacks, one-shot test sequence
+src/main.c                   USB setup, HID callbacks, input worker threads
 src/hid_reports.h            Hardware-independent report builders
 tests/host/                  Host-side unit tests
 tests/run_host_tests.sh      Native C11 test runner
