@@ -53,7 +53,9 @@ jobs:
         working-directory: ${{ runner.temp }}
 
       - name: Install Zephyr Python requirements
-        run: python -m pip install -r zephyr/scripts/requirements.txt
+        run: |
+          python -m pip install -r zephyr/scripts/requirements.txt
+          python -m pip install 'esptool>=5.0.2'
         working-directory: ${{ runner.temp }}/zephyrproject
 
       - name: Install the ESP32-S3 Zephyr SDK toolchain
